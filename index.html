@@ -11,7 +11,7 @@
       --warn-bg: #fff6e0; --warn-ink: #8a5a00; --warn-bd: #f0d595;
       --danger-bg: #fff5f5; --danger-bd: #f3c2c2; --danger-ink: #9b1c1c;
     }
-    * { box-sizing: border-box; }
+    *, *::before, *::after { box-sizing: border-box; }
     body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); }
     #err-banner {
       display: none; background: #9b1c1c; color: #fff; padding: 10px 16px;
@@ -214,7 +214,7 @@
           <div class="small">Todos los usuarios autorizados ven y editan estas recetas en tiempo real.</div>
         </div>
         <div class="row">
-          <button type="button" class="primary" id="open-new-recipe-btn">Nueva receta</button>
+          <button type="button" class="primary" id="open-new-recipe-btn">+ Nueva receta</button>
           <button type="button" id="restore-base-btn">Restaurar recetas base</button>
           <button type="button" id="add-bbq-btn">+ Barbacoa (en 0)</button>
           <button type="button" id="export-json-btn">Exportar JSON</button>
@@ -224,7 +224,6 @@
           </label>
         </div>
       </div>
-
 
       <div id="menus-list"></div>
     </section>
@@ -320,8 +319,8 @@
       </div>
     </div>
   </div>
-  
-<div class="modal-bg" id="new-recipe-modal">
+
+  <div class="modal-bg" id="new-recipe-modal">
     <div class="modal">
       <div class="modal-head">
         <strong>Nueva receta</strong>
@@ -363,7 +362,7 @@
       </div>
     </div>
   </div>
-  
+
   <script type="module">
     import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
     import {
@@ -682,10 +681,7 @@
       syncPrintHeader(t);
     }
 
-    function renderMenus() {
-  
-
-      function renderNewIngs() {
+    function renderNewIngs() {
       const box = document.getElementById('new-ings-list');
       if (!box) return;
       if (!draft.length) {
@@ -694,23 +690,28 @@
       }
       box.innerHTML = draft.map((i, idx) => `
         <div class="edit-ing-row">
-          <input value="${esc(i.name)}" onchange="draft[${idx}].name = this.value" />
-          <input type="number" step="any" value="${i.qty}" onchange="draft[${idx}].qty = Number(this.value) || 0" />
-          <select onchange="draft[${idx}].unit = this.value">
+          <input value="${esc(i.name)}" onchange="updateNewIng(${idx}, 'name', this.value)" />
+          <input type="number" step="any" value="${i.qty}" onchange="updateNewIng(${idx}, 'qty', this.value)" />
+          <select onchange="updateNewIng(${idx}, 'unit', this.value)">
             <option value="g" ${i.unit === 'g' ? 'selected' : ''}>g</option>
             <option value="ml" ${i.unit === 'ml' ? 'selected' : ''}>ml</option>
             <option value="ud" ${i.unit === 'ud' ? 'selected' : ''}>ud</option>
           </select>
-          <select onchange="draft[${idx}].aisle = this.value">
+          <select onchange="updateNewIng(${idx}, 'aisle', this.value)">
             ${AISLES.map(a => `<option value="${a}" ${(i.aisle || 'Otros') === a ? 'selected' : ''}>${a}</option>`).join('')}
           </select>
-          <input value="${esc(i.note || '')}" placeholder="Nota" onchange="draft[${idx}].note = this.value" />
+          <input value="${esc(i.note || '')}" placeholder="Nota" onchange="updateNewIng(${idx}, 'note', this.value)" />
           <button type="button" class="danger" onclick="removeNewIng(${idx})">✕</button>
         </div>
       `).join('');
     }
+    window.updateNewIng = function (idx, field, val) {
+      if (!draft[idx]) return;
+      draft[idx][field] = field === 'qty' ? (Number(val) || 0) : val;
+    };
     window.removeNewIng = function (idx) { draft.splice(idx, 1); renderNewIngs(); };
-      
+
+    function renderMenus() {
       document.getElementById('menus-list').innerHTML = menus.map(m => {
         const modeLabel = m.mode === 'batch' ? 'Bandeja fija' : 'Por persona';
         const tagsHtml = (m.tags || []).map(tg => `<span class="tag">${esc(tg)}</span>`).join(' ');
@@ -752,21 +753,25 @@
     function renderEditIngs() {
       document.getElementById('edit-ings-list').innerHTML = editingIngs.map((i, idx) => `
         <div class="edit-ing-row">
-          <input value="${esc(i.name)}" onchange="editingIngs[${idx}].name = this.value" />
-          <input type="number" step="any" value="${i.qty}" onchange="editingIngs[${idx}].qty = Number(this.value) || 0" />
-          <select onchange="editingIngs[${idx}].unit = this.value">
+          <input value="${esc(i.name)}" onchange="updateEditIng(${idx}, 'name', this.value)" />
+          <input type="number" step="any" value="${i.qty}" onchange="updateEditIng(${idx}, 'qty', this.value)" />
+          <select onchange="updateEditIng(${idx}, 'unit', this.value)">
             <option value="g" ${i.unit === 'g' ? 'selected' : ''}>g</option>
             <option value="ml" ${i.unit === 'ml' ? 'selected' : ''}>ml</option>
             <option value="ud" ${i.unit === 'ud' ? 'selected' : ''}>ud</option>
           </select>
-          <select onchange="editingIngs[${idx}].aisle = this.value">
+          <select onchange="updateEditIng(${idx}, 'aisle', this.value)">
             ${AISLES.map(a => `<option value="${a}" ${(i.aisle || 'Otros') === a ? 'selected' : ''}>${a}</option>`).join('')}
           </select>
-          <input value="${esc(i.note || '')}" placeholder="Nota" onchange="editingIngs[${idx}].note = this.value" />
+          <input value="${esc(i.note || '')}" placeholder="Nota" onchange="updateEditIng(${idx}, 'note', this.value)" />
           <button type="button" class="danger" onclick="removeEditIng(${idx})">✕</button>
         </div>
       `).join('');
     }
+    window.updateEditIng = function (idx, field, val) {
+      if (!editingIngs[idx]) return;
+      editingIngs[idx][field] = field === 'qty' ? (Number(val) || 0) : val;
+    };
     window.removeEditIng = function (idx) { editingIngs.splice(idx, 1); renderEditIngs(); };
     function closeEditModal() { document.getElementById('edit-modal').classList.remove('open'); editingId = null; editingIngs = []; }
     document.getElementById('edit-close-btn').addEventListener('click', closeEditModal);
@@ -794,7 +799,7 @@
         mode: document.getElementById('edit-menu-mode').value,
         tags: parseList(document.getElementById('edit-menu-tags').value),
         allergens: parseList(document.getElementById('edit-menu-allergens').value),
-        ingredients: editingIngs.filter(i => String(i.name || '').trim())
+        ingredients: editingIngs.filter(i => i && String(i.name || '').trim())
       };
       closeEditModal();
       await saveRecipe(updated);
@@ -1141,8 +1146,7 @@
       });
     });
 
-    
-function openNewRecipeModal() {
+    function openNewRecipeModal() {
       draft = [];
       document.getElementById('new-menu-name').value = '';
       document.getElementById('new-menu-tags').value = '';
@@ -1174,7 +1178,7 @@ function openNewRecipeModal() {
 
     document.getElementById('save-menu-btn').addEventListener('click', async () => {
       const name = document.getElementById('new-menu-name').value.trim();
-      const cleanDraft = draft.filter(i => String(i.name || '').trim());
+      const cleanDraft = draft.filter(i => i && String(i.name || '').trim());
       if (!name || !cleanDraft.length) return alert('Pon un nombre y al menos un ingrediente.');
       closeNewRecipeModal();
       await saveRecipe({
@@ -1187,7 +1191,6 @@ function openNewRecipeModal() {
       });
       draft = [];
     });
-   
 
     document.getElementById('go-shop-btn').addEventListener('click', () => document.querySelector('.tab[data-tab="shop"]').click());
     document.getElementById('clear-checks-btn').addEventListener('click', async () => { const t = activeTrip(); if (!t) return; t.shop = {}; await saveTrip(t); });
