@@ -1188,11 +1188,6 @@ function openNewRecipeModal() {
       draft = [];
     });
    
-      draft = [];
-      document.getElementById('new-menu-name').value = '';
-      document.getElementById('new-menu-tags').value = '';
-      document.getElementById('new-menu-allergens').value = '';
-    });
 
     document.getElementById('go-shop-btn').addEventListener('click', () => document.querySelector('.tab[data-tab="shop"]').click());
     document.getElementById('clear-checks-btn').addEventListener('click', async () => { const t = activeTrip(); if (!t) return; t.shop = {}; await saveTrip(t); });
