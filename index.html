@@ -333,15 +333,26 @@
 
   <script type="module">
     import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
-    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
+    import {
+      getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged
+    } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
     import {
       getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, query, where, getDocs, writeBatch
     } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
 
-    window.onerror = function (msg, _src, line) {
+    function showError(msg) {
       const b = document.getElementById('err-banner');
       b.style.display = 'block';
-      b.textContent = 'Error JS (línea ' + line + '): ' + msg;
+      b.textContent = msg;
+    }
+    function clearError() {
+      const b = document.getElementById('err-banner');
+      b.style.display = 'none';
+      b.textContent = '';
+    }
+
+    window.onerror = function (msg, _src, line) {
+      showError('Error JS (línea ' + line + '): ' + msg);
     };
 
     const firebaseConfig = {
@@ -432,7 +443,7 @@
       if (!trips.length) return null;
       let t = trips.find(x => x.id === activeTripId);
       if (!t) { t = trips[0]; activeTripId = t.id; }
-      t.allowedEmails = Array.isArray(t.allowedEmails) ? t.allowedEmails : (currentUser?.email ? [currentUser.email] : []);
+      t.allowedEmails = Array.isArray(t.allowedEmails) ? t.allowedEmails : (currentUser?.email ? [currentUser.email.toLowerCase()] : []);
       t.selection = t.selection || {};
       t.shop = t.shop || {};
       t.marginPct = Number(t.marginPct) || 0;
@@ -440,28 +451,18 @@
     }
 
     async function saveRecipe(menu) {
-      await setDoc(doc(db, 'recipes', menu.id), {
-        ...menu,
-        updatedAt: Date.now(),
-        updatedBy: currentUser?.email || ''
-      });
+      await setDoc(doc(db, 'recipes', menu.id), { ...menu, updatedAt: Date.now(), updatedBy: currentUser?.email || '' });
     }
-
     async function deleteRecipeDoc(id) {
       await deleteDoc(doc(db, 'recipes', id));
     }
-
     async function saveTrip(trip) {
-      await setDoc(doc(db, 'trips', trip.id), {
-        ...trip,
-        updatedAt: Date.now(),
-        updatedBy: currentUser?.email || ''
-      }, { merge: true });
+      await setDoc(doc(db, 'trips', trip.id), { ...trip, updatedAt: Date.now(), updatedBy: currentUser?.email || '' }, { merge: true });
     }
 
     async function migrateLocalIfEmpty() {
       const snapR = await getDocs(collection(db, 'recipes'));
-      const snapT = await getDocs(query(collection(db, 'trips'), where('allowedEmails', 'array-contains', currentUser.email)));
+      const snapT = await getDocs(query(collection(db, 'trips'), where('allowedEmails', 'array-contains', currentUser.email.toLowerCase())));
       if (!snapR.empty || !snapT.empty) return;
       try {
         const raw = JSON.parse(localStorage.getItem(LOCAL_KEY) || 'null');
@@ -471,18 +472,10 @@
           batch.set(doc(db, 'recipes', m.id), { ...m, updatedAt: Date.now(), updatedBy: currentUser.email });
         }
         for (const t of (raw.trips || [])) {
-          const emails = [currentUser.email];
           batch.set(doc(db, 'trips', t.id), {
-            id: t.id,
-            name: t.name || 'Viaje',
-            startDate: t.startDate || '',
-            endDate: t.endDate || '',
-            marginPct: Number(t.marginPct) || 0,
-            allowedEmails: emails,
-            selection: t.selection || {},
-            shop: t.shop || {},
-            updatedAt: Date.now(),
-            updatedBy: currentUser.email
+            id: t.id, name: t.name || 'Viaje', startDate: t.startDate || '', endDate: t.endDate || '',
+            marginPct: Number(t.marginPct) || 0, allowedEmails: [currentUser.email.toLowerCase()],
+            selection: t.selection || {}, shop: t.shop || {}, updatedAt: Date.now(), updatedBy: currentUser.email
           });
         }
         await batch.commit();
@@ -497,10 +490,11 @@
     function startListeners(email) {
       stopListeners();
       unsubMenus = onSnapshot(collection(db, 'recipes'), (snap) => {
+        clearError();
         menus = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'es'));
         renderAll();
       }, (err) => {
-        document.getElementById('auth-status-msg').textContent = 'Sin permiso para leer recetas (revisa config/allowlist en Firestore): ' + err.message;
+        showError('Sin permiso para leer recetas (revisa config/allowlist en Firestore): ' + err.message);
       });
 
       const qTrips = query(collection(db, 'trips'), where('allowedEmails', 'array-contains', email));
@@ -509,7 +503,7 @@
         if (!activeTripId && trips.length) activeTripId = trips[0].id;
         renderAll();
       }, (err) => {
-        document.getElementById('auth-status-msg').textContent = 'Error leyendo viajes: ' + err.message;
+        showError('Error leyendo viajes: ' + err.message);
       });
     }
 
@@ -660,10 +654,7 @@
       if (!m) return;
       await saveRecipe({ ...m, id: 'm_' + Date.now(), name: m.name + ' (copia)' });
     };
-
-    window.deleteMenu = async function (id) {
-      await deleteRecipeDoc(id);
-    };
+    window.deleteMenu = async function (id) { await deleteRecipeDoc(id); };
 
     function renderTagFilter() {
       const tags = [...new Set(menus.flatMap(m => m.tags || []))].sort();
@@ -753,4 +744,268 @@
       const aisleSel = document.getElementById('aisle-filter');
       const presentAisles = AISLES.filter(a => allItems.some(x => x.aisle === a));
       aisleSel.innerHTML = '<option value="">Todos los pasillos</option>' + presentAisles.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
-      aisleSel.value = selected
+      aisleSel.value = selectedAisle;
+
+      const byOwner = new Map();
+      for (const it of allItems) {
+        const st = t.shop[it.k];
+        if (st && st.assigned && String(st.owner || '').trim()) {
+          const owner = st.owner.trim();
+          if (!byOwner.has(owner)) byOwner.set(owner, []);
+          byOwner.get(owner).push(`${it.name} (${formatAmount(it.total, it.unit)})`);
+        }
+      }
+      document.getElementById('owner-summary').innerHTML = byOwner.size
+        ? [...byOwner.entries()].map(([owner, arr]) => `<div class="card" style="margin:0;padding:10px;"><strong>${esc(owner)}</strong><div class="small">${esc(arr.join(' · '))}</div></div>`).join('')
+        : '<span class="small">Aún no hay ítems asignados a personas.</span>';
+      document.getElementById('owner-summary-card').classList.toggle('print-empty', byOwner.size === 0);
+
+      const filtered = allItems.filter(it => {
+        const st = t.shop[it.k] || {};
+        if (selectedAisle && it.aisle !== selectedAisle) return false;
+        if (hideDone && st.done) return false;
+        return true;
+      });
+
+      const groups = AISLES.filter(a => filtered.some(x => x.aisle === a));
+      document.getElementById('shop-grouped').innerHTML = groups.map(aisle => {
+        const rows = filtered.filter(x => x.aisle === aisle).map(it => {
+          const st = t.shop[it.k] || { done: false, assigned: false, owner: '', note: it.note || '' };
+          return `
+            <tr class="${st.done ? 'done' : ''}">
+              <td><input type="checkbox" ${st.done ? 'checked' : ''} onchange="setShop('${esc(it.k)}','done',this.checked)" /></td>
+              <td class="name"><strong>${esc(it.name)}</strong></td>
+              <td><span class="pill">${esc(formatAmount(it.total, it.unit))}</span></td>
+              <td><input type="checkbox" ${st.assigned ? 'checked' : ''} onchange="setShop('${esc(it.k)}','assigned',this.checked)" /></td>
+              <td><input value="${esc(st.owner || '')}" placeholder="Quién" onchange="setShop('${esc(it.k)}','owner',this.value)" /></td>
+              <td><input value="${esc(st.note || '')}" placeholder="Nota" onchange="setShop('${esc(it.k)}','note',this.value)" /></td>
+            </tr>
+          `;
+        }).join('');
+        return `<div class="aisle-title">${esc(aisle)}</div><div class="card" style="padding:6px 10px;"><table><thead><tr><th>OK</th><th>Ingrediente</th><th>Total</th><th>Lo trae</th><th>Quién</th><th>Nota</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      }).join('') || '<div class="card small">No hay ingredientes para mostrar con el filtro actual.</div>';
+    }
+
+    window.setShop = async function (k, field, val) {
+      const t = activeTrip(); if (!t) return;
+      t.shop[k] = { ...(t.shop[k] || {}), [field]: val };
+      await saveTrip(t);
+    };
+
+    function buildWhatsAppText() {
+      const t = activeTrip(); if (!t) return '';
+      const items = getAggregatedItems(t);
+      const allergens = getActiveAllergens(t);
+      const range = formatDateRange(t);
+      const pending = [], assigned = [], done = [];
+      for (const it of items) {
+        const st = t.shop[it.k] || {};
+        const line = `• ${it.name}: ${formatAmount(it.total, it.unit)}${st.note ? ` (${st.note})` : ''}`;
+        if (st.done) done.push(line);
+        else if (st.assigned) assigned.push(`• ${it.name}: ${formatAmount(it.total, it.unit)}${st.owner ? ` — ${st.owner}` : ''}`);
+        else pending.push(line);
+      }
+      const parts = [`*Compra — ${t.name}*${range ? ` (${range})` : ''}${t.marginPct ? ` · margen +${t.marginPct}%` : ''}`];
+      if (allergens.length) parts.push(`⚠️ Alérgenos: ${allergens.join(', ')}`);
+      if (pending.length) parts.push('\n*Pendiente:*\n' + pending.join('\n'));
+      if (assigned.length) parts.push('\n*Lo trae alguien:*\n' + assigned.join('\n'));
+      if (done.length) parts.push('\n*Comprado:*\n' + done.join('\n'));
+      return parts.join('\n');
+    }
+
+    function renderAll() { renderTrips(); renderMenus(); renderCalc(); renderShop(); }
+
+    const doLogin = async () => {
+      clearError();
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (e) {
+        if (e?.code === 'auth/popup-blocked' || e?.code === 'auth/cancelled-popup-request') {
+          try {
+            await signInWithRedirect(auth, provider);
+            return;
+          } catch (re) {
+            showError('Error de login (redirect): ' + re.message);
+            return;
+          }
+        }
+        showError('Error al iniciar sesión con Google: ' + (e?.message || e));
+      }
+    };
+
+    getRedirectResult(auth).catch((e) => {
+      if (e?.message) showError('Error al volver de Google: ' + e.message);
+    });
+
+    document.getElementById('login-btn').addEventListener('click', doLogin);
+    document.getElementById('gate-login-btn').addEventListener('click', doLogin);
+    document.getElementById('logout-btn').addEventListener('click', () => signOut(auth));
+
+    onAuthStateChanged(auth, async (user) => {
+      currentUser = user;
+      const signed = Boolean(user && user.email);
+      document.getElementById('nav-tabs').style.display = signed ? 'flex' : 'none';
+      document.getElementById('app-main').style.display = signed ? 'block' : 'none';
+      document.getElementById('auth-gate').style.display = signed ? 'none' : 'block';
+      document.getElementById('login-btn').style.display = signed ? 'none' : 'inline-block';
+      document.getElementById('logout-btn').style.display = signed ? 'inline-block' : 'none';
+      document.getElementById('user-label').textContent = signed ? user.email : 'Sin sesión';
+      syncTripBarVisibility();
+
+      if (!signed) {
+        stopListeners();
+        menus = [];
+        trips = [];
+        return;
+      }
+      await migrateLocalIfEmpty();
+      startListeners(user.email.toLowerCase());
+    });
+
+    document.querySelectorAll('.tab[data-tab]').forEach(btn => btn.addEventListener('click', () => {
+      currentTab = btn.dataset.tab;
+      document.querySelectorAll('.tab[data-tab]').forEach(b => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      document.getElementById('tab-' + currentTab).classList.add('active');
+      syncTripBarVisibility();
+      renderAll();
+    }));
+
+    document.getElementById('trip-select').addEventListener('change', e => { activeTripId = e.target.value; renderAll(); });
+    document.getElementById('margin-select').addEventListener('change', async e => { const t = activeTrip(); if (!t) return; t.marginPct = Number(e.target.value) || 0; await saveTrip(t); });
+    document.getElementById('tag-filter').addEventListener('change', e => { selectedTag = e.target.value; renderCalc(); });
+    document.getElementById('aisle-filter').addEventListener('change', e => { selectedAisle = e.target.value; renderShop(); });
+    document.getElementById('hide-done-chk').addEventListener('change', e => { hideDone = e.target.checked; renderShop(); });
+
+    document.getElementById('rename-trip-btn').addEventListener('click', async () => {
+      const t = activeTrip(); if (!t) return;
+      const name = prompt('Nuevo nombre para el viaje:', t.name);
+      if (!name || !name.trim()) return;
+      t.name = name.trim();
+      await saveTrip(t);
+    });
+
+    document.getElementById('dates-trip-btn').addEventListener('click', async () => {
+      const t = activeTrip(); if (!t) return;
+      const startDate = prompt('Fecha de inicio (AAAA-MM-DD):', t.startDate || '');
+      if (startDate === null) return;
+      const endDate = prompt('Fecha de fin (AAAA-MM-DD):', t.endDate || '');
+      if (endDate === null) return;
+      t.startDate = startDate.trim();
+      t.endDate = endDate.trim();
+      await saveTrip(t);
+    });
+
+    document.getElementById('access-trip-btn').addEventListener('click', async () => {
+      const t = activeTrip(); if (!t) return;
+      const current = (t.allowedEmails || []).join(', ');
+      const raw = prompt('Correos autorizados para este viaje (separados por coma):', current);
+      if (raw === null) return;
+      const emails = parseList(raw);
+      if (currentUser?.email && !emails.includes(currentUser.email.toLowerCase())) emails.push(currentUser.email.toLowerCase());
+      t.allowedEmails = [...new Set(emails)];
+      await saveTrip(t);
+    });
+
+    document.getElementById('duplicate-trip-btn').addEventListener('click', async () => {
+      const t = activeTrip(); if (!t) return;
+      const id = 't_' + Date.now();
+      activeTripId = id;
+      await saveTrip({ ...t, id, name: t.name + ' (copia)' });
+    });
+
+    document.getElementById('create-trip-btn').addEventListener('click', async () => {
+      const inp = document.getElementById('trip-name-input');
+      const name = inp.value.trim();
+      if (!name) return inp.focus();
+      const startDate = document.getElementById('trip-start-input').value;
+      const endDate = document.getElementById('trip-end-input').value;
+      if (startDate && endDate && endDate < startDate) return alert('La fecha de fin no puede ser anterior a la de inicio.');
+      const id = 't_' + Date.now();
+      activeTripId = id;
+      inp.value = '';
+      document.getElementById('trip-start-input').value = '';
+      document.getElementById('trip-end-input').value = '';
+      await saveTrip({
+        id, name, startDate, endDate, marginPct: 0,
+        allowedEmails: currentUser?.email ? [currentUser.email.toLowerCase()] : [],
+        selection: {}, shop: {}
+      });
+    });
+
+    document.getElementById('delete-trip-btn').addEventListener('click', async () => {
+      const t = activeTrip(); if (!t) return;
+      if (!confirm(`¿Borrar el viaje "${t.name}"?`)) return;
+      await deleteDoc(doc(db, 'trips', t.id));
+    });
+
+    document.getElementById('restore-base-btn').addEventListener('click', async () => {
+      const existing = new Set(menus.map(m => m.id));
+      for (const bm of BASE_MENUS) if (!existing.has(bm.id)) await saveRecipe(bm);
+    });
+
+    document.getElementById('add-bbq-btn').addEventListener('click', async () => {
+      await saveRecipe({
+        id: 'bbq_' + Date.now(), name: 'Barbacoa personalizada', mode: 'person', tags: ['salado', 'brasas'], allergens: [],
+        ingredients: ['Longaniza','Chorizo','Morcilla','Careta de cerdo','Panceta','Patatas'].map(n => ({ name: n, qty: 0, unit: 'g', aisle: n === 'Patatas' ? 'Frutería' : 'Carnicería', note: '' }))
+      });
+    });
+
+    document.getElementById('add-ing-btn').addEventListener('click', () => {
+      const name = document.getElementById('ing-name').value.trim();
+      const qty = Number(document.getElementById('ing-qty').value) || 0;
+      const unit = document.getElementById('ing-unit').value;
+      const aisle = document.getElementById('ing-aisle').value;
+      const note = document.getElementById('ing-note').value.trim();
+      if (!name) return;
+      draft.push({ name, qty, unit, aisle, note });
+      document.getElementById('ing-name').value = '';
+      renderMenus();
+    });
+
+    document.getElementById('save-menu-btn').addEventListener('click', async () => {
+      const name = document.getElementById('new-menu-name').value.trim();
+      if (!name || !draft.length) return;
+      await saveRecipe({
+        id: 'm_' + Date.now(), name,
+        mode: document.getElementById('new-menu-mode').value,
+        tags: parseList(document.getElementById('new-menu-tags').value),
+        allergens: parseList(document.getElementById('new-menu-allergens').value),
+        ingredients: [...draft]
+      });
+      draft = [];
+      document.getElementById('new-menu-name').value = '';
+      document.getElementById('new-menu-tags').value = '';
+      document.getElementById('new-menu-allergens').value = '';
+    });
+
+    document.getElementById('go-shop-btn').addEventListener('click', () => document.querySelector('.tab[data-tab="shop"]').click());
+    document.getElementById('clear-checks-btn').addEventListener('click', async () => { const t = activeTrip(); if (!t) return; t.shop = {}; await saveTrip(t); });
+    document.getElementById('print-btn').addEventListener('click', () => { syncPrintHeader(activeTrip()); window.print(); });
+    document.getElementById('copy-wa-btn').addEventListener('click', async () => {
+      const txt = buildWhatsAppText();
+      try { await navigator.clipboard.writeText(txt); alert('Lista copiada para WhatsApp.'); }
+      catch { prompt('Copia la lista:', txt); }
+    });
+    document.getElementById('export-json-btn').addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify({ menus, trips }, null, 2)], { type: 'application/json' }));
+      a.download = 'recetas-casa-rural.json';
+      a.click();
+    });
+    document.getElementById('import-json-input').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0]; if (!f) return;
+      try {
+        const d = JSON.parse(await f.text());
+        for (const m of (d.menus || [])) if (m?.id && m?.name) await saveRecipe(m);
+        for (const t of (d.trips || [])) {
+          if (t?.id && t?.name) {
+            const emails = Array.isArray(t.allowedEmails) && t.allowedEmails.length ? t.allowedEmails : [currentUser.email.toLowerCase()];
+            await saveTrip({ ...t, allowedEmails: emails });
+          }
+        }
+      } catch { alert('No se pudo leer el JSON.'); }
+    });
+  </script>
+</body>
+</html>
