@@ -214,7 +214,8 @@
           <div class="small">Todos los usuarios autorizados ven y editan estas recetas en tiempo real.</div>
         </div>
         <div class="row">
-          <button type="button" class="primary" id="restore-base-btn">Restaurar recetas base</button>
+          <button type="button" class="primary" id="open-new-recipe-btn">Nueva receta</button>
+          <button type="button" id="restore-base-btn">Restaurar recetas base</button>
           <button type="button" id="add-bbq-btn">+ Barbacoa (en 0)</button>
           <button type="button" id="export-json-btn">Exportar JSON</button>
           <label class="tab" style="margin:0;cursor:pointer;">
@@ -224,35 +225,6 @@
         </div>
       </div>
 
-      <div class="card">
-        <div class="row" style="margin-bottom:8px;">
-          <input id="new-menu-name" placeholder="Nombre de la receta (ej. Paella)" style="flex:1;min-width:170px;" />
-          <select id="new-menu-mode">
-            <option value="person">Por persona</option>
-            <option value="batch">Bandeja / fuente fija</option>
-          </select>
-          <input id="new-menu-tags" placeholder="Etiquetas (ej. salado, pasta)" style="min-width:150px;" />
-          <input id="new-menu-allergens" placeholder="Alérgenos (ej. gluten, huevo)" style="min-width:160px;" />
-          <button type="button" class="primary" id="save-menu-btn">Guardar receta</button>
-        </div>
-        <div class="row">
-          <input id="ing-name" placeholder="Ingrediente" />
-          <input id="ing-qty" type="number" step="any" value="100" />
-          <select id="ing-unit"><option value="g">g</option><option value="ml">ml</option><option value="ud">ud</option></select>
-          <select id="ing-aisle">
-            <option value="Otros">Otros</option>
-            <option value="Frutería">Frutería</option>
-            <option value="Carnicería">Carnicería</option>
-            <option value="Lácteos y nevera">Lácteos y nevera</option>
-            <option value="Secos y despensa">Secos y despensa</option>
-            <option value="Bebidas">Bebidas</option>
-            <option value="Limpieza">Limpieza</option>
-          </select>
-          <input id="ing-note" placeholder="Nota" />
-          <button type="button" id="add-ing-btn">+ Ingrediente</button>
-        </div>
-        <div class="small" id="draft-text" style="margin-top:8px;">Borrador vacío</div>
-      </div>
 
       <div id="menus-list"></div>
     </section>
@@ -348,7 +320,50 @@
       </div>
     </div>
   </div>
+  
+<div class="modal-bg" id="new-recipe-modal">
+    <div class="modal">
+      <div class="modal-head">
+        <strong>Nueva receta</strong>
+        <button type="button" id="new-close-btn">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="row" style="margin-bottom:12px;">
+          <input id="new-menu-name" placeholder="Nombre de la receta (ej. Paella)" style="flex:1;min-width:170px;" />
+          <select id="new-menu-mode">
+            <option value="person">Por persona</option>
+            <option value="batch">Bandeja / fuente fija</option>
+          </select>
+          <input id="new-menu-tags" placeholder="Etiquetas (coma)" style="flex:1;min-width:140px;" />
+          <input id="new-menu-allergens" placeholder="Alérgenos (coma)" style="flex:1;min-width:140px;" />
+        </div>
 
+        <div class="row" style="margin-bottom:10px;">
+          <input id="ing-name" placeholder="Ingrediente" style="flex:1;min-width:140px;" />
+          <input id="ing-qty" type="number" step="any" value="100" />
+          <select id="ing-unit"><option value="g">g</option><option value="ml">ml</option><option value="ud">ud</option></select>
+          <select id="ing-aisle">
+            <option value="Otros">Otros</option>
+            <option value="Frutería">Frutería</option>
+            <option value="Carnicería">Carnicería</option>
+            <option value="Lácteos y nevera">Lácteos y nevera</option>
+            <option value="Secos y despensa">Secos y despensa</option>
+            <option value="Bebidas">Bebidas</option>
+            <option value="Limpieza">Limpieza</option>
+          </select>
+          <input id="ing-note" placeholder="Nota" style="flex:1;min-width:110px;" />
+          <button type="button" id="add-ing-btn">+ Añadir</button>
+        </div>
+
+        <div id="new-ings-list"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="new-cancel-btn">Cancelar</button>
+        <button type="button" class="primary" id="save-menu-btn">Guardar receta</button>
+      </div>
+    </div>
+  </div>
+  
   <script type="module">
     import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
     import {
@@ -668,10 +683,34 @@
     }
 
     function renderMenus() {
-      document.getElementById('draft-text').textContent = draft.length
-        ? 'Borrador: ' + draft.map(d => `${d.name} (${d.qty} ${d.unit} · ${d.aisle})`).join(', ')
-        : 'Borrador vacío';
+  
 
+      function renderNewIngs() {
+      const box = document.getElementById('new-ings-list');
+      if (!box) return;
+      if (!draft.length) {
+        box.innerHTML = '<div class="small">Aún no has añadido ingredientes.</div>';
+        return;
+      }
+      box.innerHTML = draft.map((i, idx) => `
+        <div class="edit-ing-row">
+          <input value="${esc(i.name)}" onchange="draft[${idx}].name = this.value" />
+          <input type="number" step="any" value="${i.qty}" onchange="draft[${idx}].qty = Number(this.value) || 0" />
+          <select onchange="draft[${idx}].unit = this.value">
+            <option value="g" ${i.unit === 'g' ? 'selected' : ''}>g</option>
+            <option value="ml" ${i.unit === 'ml' ? 'selected' : ''}>ml</option>
+            <option value="ud" ${i.unit === 'ud' ? 'selected' : ''}>ud</option>
+          </select>
+          <select onchange="draft[${idx}].aisle = this.value">
+            ${AISLES.map(a => `<option value="${a}" ${(i.aisle || 'Otros') === a ? 'selected' : ''}>${a}</option>`).join('')}
+          </select>
+          <input value="${esc(i.note || '')}" placeholder="Nota" onchange="draft[${idx}].note = this.value" />
+          <button type="button" class="danger" onclick="removeNewIng(${idx})">✕</button>
+        </div>
+      `).join('');
+    }
+    window.removeNewIng = function (idx) { draft.splice(idx, 1); renderNewIngs(); };
+      
       document.getElementById('menus-list').innerHTML = menus.map(m => {
         const modeLabel = m.mode === 'batch' ? 'Bandeja fija' : 'Por persona';
         const tagsHtml = (m.tags || []).map(tg => `<span class="tag">${esc(tg)}</span>`).join(' ');
@@ -1102,6 +1141,24 @@
       });
     });
 
+    
+function openNewRecipeModal() {
+      draft = [];
+      document.getElementById('new-menu-name').value = '';
+      document.getElementById('new-menu-tags').value = '';
+      document.getElementById('new-menu-allergens').value = '';
+      document.getElementById('ing-name').value = '';
+      document.getElementById('ing-note').value = '';
+      renderNewIngs();
+      document.getElementById('new-recipe-modal').classList.add('open');
+    }
+    function closeNewRecipeModal() {
+      document.getElementById('new-recipe-modal').classList.remove('open');
+    }
+    document.getElementById('open-new-recipe-btn').addEventListener('click', openNewRecipeModal);
+    document.getElementById('new-close-btn').addEventListener('click', closeNewRecipeModal);
+    document.getElementById('new-cancel-btn').addEventListener('click', closeNewRecipeModal);
+
     document.getElementById('add-ing-btn').addEventListener('click', () => {
       const name = document.getElementById('ing-name').value.trim();
       const qty = Number(document.getElementById('ing-qty').value) || 0;
@@ -1111,19 +1168,26 @@
       if (!name) return;
       draft.push({ name, qty, unit, aisle, note });
       document.getElementById('ing-name').value = '';
-      renderMenus();
+      document.getElementById('ing-note').value = '';
+      renderNewIngs();
     });
 
     document.getElementById('save-menu-btn').addEventListener('click', async () => {
       const name = document.getElementById('new-menu-name').value.trim();
-      if (!name || !draft.length) return;
+      const cleanDraft = draft.filter(i => String(i.name || '').trim());
+      if (!name || !cleanDraft.length) return alert('Pon un nombre y al menos un ingrediente.');
+      closeNewRecipeModal();
       await saveRecipe({
-        id: 'm_' + Date.now(), name,
+        id: 'm_' + Date.now(),
+        name,
         mode: document.getElementById('new-menu-mode').value,
         tags: parseList(document.getElementById('new-menu-tags').value),
         allergens: parseList(document.getElementById('new-menu-allergens').value),
-        ingredients: [...draft]
+        ingredients: cleanDraft
       });
+      draft = [];
+    });
+   
       draft = [];
       document.getElementById('new-menu-name').value = '';
       document.getElementById('new-menu-tags').value = '';
