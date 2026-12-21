@@ -29,6 +29,7 @@
       padding: 8px 12px; border-radius: 8px; cursor: pointer; font-weight: 600; min-height: 38px;
     }
     .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .auth-box { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.86rem; }
     .trip-bar {
       background: #eef4f1; border-bottom: 1px solid var(--border);
       padding: 10px 16px; display: none; flex-wrap: wrap; gap: 8px; align-items: center;
@@ -72,6 +73,7 @@
     th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
     tr.done td.name { text-decoration: line-through; color: var(--muted); }
     #print-header { display: none; }
+    #auth-gate { max-width: 520px; margin: 36px auto; }
     .modal-bg {
       position: fixed; inset: 0; background: rgba(15, 23, 20, 0.55);
       display: none; align-items: center; justify-content: center; padding: 12px; z-index: 50;
@@ -104,29 +106,19 @@
       @page { margin: 8mm; size: A4 portrait; }
       body { background: #fff !important; color: #000 !important; font-size: 10.5px; line-height: 1.2; }
       #err-banner, header, .trip-bar, #shop-controls, #clear-checks-btn, #copy-wa-btn, #print-btn, .no-print,
-      #owner-summary-card.print-empty { display: none !important; }
+      #auth-gate, #owner-summary-card.print-empty { display: none !important; }
       main { margin: 0 !important; padding: 0 !important; max-width: 100% !important; }
-
       #print-header {
-        display: flex !important;
-        justify-content: space-between;
-        align-items: baseline;
-        gap: 12px;
-        border-bottom: 1.5px solid #000;
-        padding-bottom: 4px;
-        margin-bottom: 8px;
+        display: flex !important; justify-content: space-between; align-items: baseline; gap: 12px;
+        border-bottom: 1.5px solid #000; padding-bottom: 4px; margin-bottom: 8px;
       }
       #print-header .ph-title { font-size: 14px; font-weight: 700; }
       #print-header .ph-meta { font-size: 10px; color: #333; text-align: right; }
-
       #owner-summary-card { padding: 6px 8px !important; margin-bottom: 8px !important; border: 1px solid #999 !important; border-radius: 4px !important; }
       .owner-grid { display: grid !important; grid-template-columns: repeat(2, 1fr) !important; gap: 4px !important; }
       .owner-grid .card { padding: 4px 6px !important; border: 1px solid #ccc !important; border-radius: 4px !important; margin: 0 !important; }
-
       .aisle-title { margin: 8px 0 3px !important; font-size: 11px !important; page-break-after: avoid !important; break-after: avoid !important; }
       .card { border: none !important; padding: 0 !important; margin-bottom: 4px !important; box-shadow: none !important; border-radius: 0 !important; background: transparent !important; }
-
-      /* Forzar tabla compacta de 1 línea por ingrediente en cualquier navegador/dispositivo */
       table { display: table !important; width: 100% !important; border-collapse: collapse !important; table-layout: fixed; }
       thead { display: table-header-group !important; }
       tbody { display: table-row-group !important; }
@@ -151,11 +143,16 @@
   <div id="err-banner"></div>
   <header>
     <h1>Recetas Casa Rural</h1>
-    <nav class="tabs">
+    <nav class="tabs" id="nav-tabs" style="display:none;">
       <button type="button" class="tab active" data-tab="menus">1. Recetas</button>
       <button type="button" class="tab" data-tab="calc">2. Viaje</button>
       <button type="button" class="tab" data-tab="shop">3. Compra</button>
     </nav>
+    <div class="auth-box" id="auth-box">
+      <span class="small" id="user-label">Sin sesión</span>
+      <button type="button" class="primary" id="login-btn">Entrar con Google</button>
+      <button type="button" id="logout-btn" style="display:none;">Salir</button>
+    </div>
   </header>
 
   <div class="trip-bar" id="trip-bar">
@@ -163,15 +160,14 @@
     <select id="trip-select"></select>
     <button type="button" id="rename-trip-btn">Renombrar</button>
     <button type="button" id="dates-trip-btn">Fechas</button>
+    <button type="button" id="access-trip-btn">Accesos</button>
     <button type="button" id="duplicate-trip-btn">Duplicar</button>
-    <input id="trip-name-input" placeholder="Nombre nuevo viaje..." style="min-width:150px;" />
+    <input id="trip-name-input" placeholder="Nombre nuevo viaje..." style="min-width:140px;" />
     <label class="small" style="display:inline-flex;align-items:center;gap:4px;">
-      Desde:
-      <input id="trip-start-input" type="date" aria-label="Fecha de inicio" />
+      Desde: <input id="trip-start-input" type="date" aria-label="Fecha de inicio" />
     </label>
     <label class="small" style="display:inline-flex;align-items:center;gap:4px;">
-      Hasta:
-      <input id="trip-end-input" type="date" aria-label="Fecha de fin" />
+      Hasta: <input id="trip-end-input" type="date" aria-label="Fecha de fin" />
     </label>
     <button type="button" class="primary" id="create-trip-btn">+ Crear</button>
     <button type="button" class="danger" id="delete-trip-btn">Borrar</button>
@@ -186,12 +182,18 @@
     <span class="small" id="trip-meta"></span>
   </div>
 
-  <main>
+  <div id="auth-gate" class="card">
+    <h2 style="margin:0 0 8px;font-size:1.05rem;">Acceso privado</h2>
+    <p class="small" id="auth-status-msg">Inicia sesión con tu cuenta de Google autorizada para ver y editar las recetas compartidas y tus viajes.</p>
+    <button type="button" class="primary" id="gate-login-btn">Entrar con Google</button>
+  </div>
+
+  <main id="app-main" style="display:none;">
     <section id="tab-menus" class="panel active">
       <div class="card row" style="justify-content:space-between;">
         <div>
-          <strong>Biblioteca de recetas</strong>
-          <div class="small">Recetas base + bebidas/despensa · Modo persona o bandeja fija · Etiquetas y alérgenos</div>
+          <strong>Biblioteca de recetas (compartida)</strong>
+          <div class="small">Todos los usuarios autorizados ven y editan estas recetas en tiempo real.</div>
         </div>
         <div class="row">
           <button type="button" class="primary" id="restore-base-btn">Restaurar recetas base</button>
@@ -329,14 +331,34 @@
     </div>
   </div>
 
-  <script>
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
+    import {
+      getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, query, where, getDocs, writeBatch
+    } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+
     window.onerror = function (msg, _src, line) {
       const b = document.getElementById('err-banner');
       b.style.display = 'block';
       b.textContent = 'Error JS (línea ' + line + '): ' + msg;
     };
 
-    const KEY = 'rural_meals_clean_v1';
+    const firebaseConfig = {
+      apiKey: 'AIzaSyDgzY7WkDL0xL6FB7xn7sj2wdmh44XJK44',
+      authDomain: 'recetas-casa-rural.firebaseapp.com',
+      projectId: 'recetas-casa-rural',
+      storageBucket: 'recetas-casa-rural.firebasestorage.app',
+      messagingSenderId: '484725075327',
+      appId: '1:484725075327:web:edb2dbd17c247742567e4a'
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const provider = new GoogleAuthProvider();
+
+    const LOCAL_KEY = 'rural_meals_clean_v1';
     const AISLES = ['Frutería', 'Carnicería', 'Lácteos y nevera', 'Secos y despensa', 'Bebidas', 'Limpieza', 'Otros'];
 
     const BASE_MENUS = [
@@ -372,29 +394,12 @@
       ]}
     ];
 
-    function freshState() {
-      return {
-        activeTripId: 't1',
-        menus: JSON.parse(JSON.stringify(BASE_MENUS)),
-        trips: [{
-          id: 't1',
-          name: 'Nochevieja 2026',
-          startDate: '2026-12-30',
-          endDate: '2027-01-02',
-          marginPct: 0,
-          selection: { barbacoa: { active: true, count: 1, people: 8 }, bebidas: { active: true, count: 1, people: 8 }, despensa: { active: true, count: 1, people: 8 } },
-          shop: {}
-        }]
-      };
-    }
-
-    let state = (function () {
-      try {
-        const s = JSON.parse(localStorage.getItem(KEY) || 'null');
-        if (s && Array.isArray(s.trips) && s.trips.length && Array.isArray(s.menus)) return s;
-      } catch {}
-      return freshState();
-    })();
+    let currentUser = null;
+    let activeTripId = null;
+    let menus = [];
+    let trips = [];
+    let unsubMenus = null;
+    let unsubTrips = null;
 
     let draft = [];
     let editingId = null;
@@ -404,34 +409,18 @@
     let selectedAisle = '';
     let hideDone = false;
 
-    function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} }
-
-    function activeTrip() {
-      let t = state.trips.find(x => x.id === state.activeTripId);
-      if (!t) { t = state.trips[0]; state.activeTripId = t.id; }
-      t.startDate = t.startDate || '';
-      t.endDate = t.endDate || '';
-      t.selection = t.selection || {};
-      t.shop = t.shop || {};
-      t.marginPct = Number(t.marginPct) || 0;
-      return t;
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
     }
-
+    function parseList(str) {
+      return String(str || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+    }
     function formatDateRange(t) {
       if (t.startDate && t.endDate) return `${t.startDate} → ${t.endDate}`;
       if (t.startDate) return `Desde ${t.startDate}`;
       if (t.endDate) return `Hasta ${t.endDate}`;
       return '';
     }
-
-    function esc(s) {
-      return String(s).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
-    }
-
-    function parseList(str) {
-      return String(str || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
-    }
-
     function formatAmount(qty, unit) {
       const r = Math.round(qty * 100) / 100;
       if (unit === 'g' && r >= 1000) return `${r} g (${Math.round(r / 10) / 100} kg)`;
@@ -439,14 +428,99 @@
       return `${r} ${unit}`;
     }
 
+    function activeTrip() {
+      if (!trips.length) return null;
+      let t = trips.find(x => x.id === activeTripId);
+      if (!t) { t = trips[0]; activeTripId = t.id; }
+      t.allowedEmails = Array.isArray(t.allowedEmails) ? t.allowedEmails : (currentUser?.email ? [currentUser.email] : []);
+      t.selection = t.selection || {};
+      t.shop = t.shop || {};
+      t.marginPct = Number(t.marginPct) || 0;
+      return t;
+    }
+
+    async function saveRecipe(menu) {
+      await setDoc(doc(db, 'recipes', menu.id), {
+        ...menu,
+        updatedAt: Date.now(),
+        updatedBy: currentUser?.email || ''
+      });
+    }
+
+    async function deleteRecipeDoc(id) {
+      await deleteDoc(doc(db, 'recipes', id));
+    }
+
+    async function saveTrip(trip) {
+      await setDoc(doc(db, 'trips', trip.id), {
+        ...trip,
+        updatedAt: Date.now(),
+        updatedBy: currentUser?.email || ''
+      }, { merge: true });
+    }
+
+    async function migrateLocalIfEmpty() {
+      const snapR = await getDocs(collection(db, 'recipes'));
+      const snapT = await getDocs(query(collection(db, 'trips'), where('allowedEmails', 'array-contains', currentUser.email)));
+      if (!snapR.empty || !snapT.empty) return;
+      try {
+        const raw = JSON.parse(localStorage.getItem(LOCAL_KEY) || 'null');
+        if (!raw) return;
+        const batch = writeBatch(db);
+        for (const m of (raw.menus || BASE_MENUS)) {
+          batch.set(doc(db, 'recipes', m.id), { ...m, updatedAt: Date.now(), updatedBy: currentUser.email });
+        }
+        for (const t of (raw.trips || [])) {
+          const emails = [currentUser.email];
+          batch.set(doc(db, 'trips', t.id), {
+            id: t.id,
+            name: t.name || 'Viaje',
+            startDate: t.startDate || '',
+            endDate: t.endDate || '',
+            marginPct: Number(t.marginPct) || 0,
+            allowedEmails: emails,
+            selection: t.selection || {},
+            shop: t.shop || {},
+            updatedAt: Date.now(),
+            updatedBy: currentUser.email
+          });
+        }
+        await batch.commit();
+      } catch {}
+    }
+
+    function stopListeners() {
+      if (unsubMenus) { unsubMenus(); unsubMenus = null; }
+      if (unsubTrips) { unsubTrips(); unsubTrips = null; }
+    }
+
+    function startListeners(email) {
+      stopListeners();
+      unsubMenus = onSnapshot(collection(db, 'recipes'), (snap) => {
+        menus = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'es'));
+        renderAll();
+      }, (err) => {
+        document.getElementById('auth-status-msg').textContent = 'Sin permiso para leer recetas (revisa config/allowlist en Firestore): ' + err.message;
+      });
+
+      const qTrips = query(collection(db, 'trips'), where('allowedEmails', 'array-contains', email));
+      unsubTrips = onSnapshot(qTrips, (snap) => {
+        trips = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        if (!activeTripId && trips.length) activeTripId = trips[0].id;
+        renderAll();
+      }, (err) => {
+        document.getElementById('auth-status-msg').textContent = 'Error leyendo viajes: ' + err.message;
+      });
+    }
+
     function syncTripBarVisibility() {
-      document.getElementById('trip-bar').classList.toggle('visible', currentTab === 'calc' || currentTab === 'shop');
+      document.getElementById('trip-bar').classList.toggle('visible', Boolean(currentUser) && (currentTab === 'calc' || currentTab === 'shop'));
     }
 
     function getActiveAllergens(t) {
       const set = new Set();
-      for (const m of state.menus) {
-        const s = t.selection[m.id];
+      for (const m of menus) {
+        const s = t.selection?.[m.id];
         if (!s || !s.active) continue;
         for (const a of (m.allergens || [])) set.add(a);
       }
@@ -454,6 +528,7 @@
     }
 
     function syncPrintHeader(t) {
+      if (!t) return;
       const range = formatDateRange(t);
       document.getElementById('ph-title').textContent = `Compra — ${t.name}`;
       const meta = [];
@@ -466,14 +541,19 @@
       syncTripBarVisibility();
       const sel = document.getElementById('trip-select');
       const t = activeTrip();
+      if (!t) {
+        sel.innerHTML = '<option value="">Sin viajes autorizados</option>';
+        document.getElementById('trip-meta').textContent = 'Crea un viaje nuevo para empezar';
+        return;
+      }
       const range = formatDateRange(t);
-      sel.innerHTML = state.trips.map(x => {
+      sel.innerHTML = trips.map(x => {
         const r = formatDateRange(x);
         return `<option value="${esc(x.id)}">${esc(x.name)}${r ? ` (${esc(r)})` : ''}</option>`;
       }).join('');
       sel.value = t.id;
       document.getElementById('margin-select').value = String(t.marginPct);
-      document.getElementById('trip-meta').textContent = `(${state.trips.length} viajes · ${state.menus.length} recetas)`;
+      document.getElementById('trip-meta').textContent = `(${trips.length} viajes · ${t.allowedEmails.length} autorizados)`;
       document.getElementById('calc-title').textContent = 'Recetas para: ' + t.name;
       document.getElementById('calc-dates').textContent = range ? `Fechas: ${range}` : 'Sin fechas asignadas';
       document.getElementById('shop-title').textContent = 'Lista de la compra: ' + t.name;
@@ -486,7 +566,7 @@
         ? 'Borrador: ' + draft.map(d => `${d.name} (${d.qty} ${d.unit} · ${d.aisle})`).join(', ')
         : 'Borrador vacío';
 
-      document.getElementById('menus-list').innerHTML = state.menus.map(m => {
+      document.getElementById('menus-list').innerHTML = menus.map(m => {
         const modeLabel = m.mode === 'batch' ? 'Bandeja fija' : 'Por persona';
         const tagsHtml = (m.tags || []).map(tg => `<span class="tag">${esc(tg)}</span>`).join(' ');
         const algHtml = (m.allergens || []).map(a => `<span class="allergen">Alérgeno: ${esc(a)}</span>`).join(' ');
@@ -512,7 +592,7 @@
     }
 
     window.openEditMenu = function (id) {
-      const m = state.menus.find(x => x.id === id);
+      const m = menus.find(x => x.id === id);
       if (!m) return;
       editingId = id;
       editingIngs = JSON.parse(JSON.stringify(m.ingredients || []));
@@ -542,13 +622,8 @@
         </div>
       `).join('');
     }
-
     window.removeEditIng = function (idx) { editingIngs.splice(idx, 1); renderEditIngs(); };
-
-    function closeEditModal() {
-      document.getElementById('edit-modal').classList.remove('open');
-      editingId = null; editingIngs = [];
-    }
+    function closeEditModal() { document.getElementById('edit-modal').classList.remove('open'); editingId = null; editingIngs = []; }
     document.getElementById('edit-close-btn').addEventListener('click', closeEditModal);
     document.getElementById('edit-cancel-btn').addEventListener('click', closeEditModal);
 
@@ -565,35 +640,33 @@
       renderEditIngs();
     });
 
-    document.getElementById('edit-save-btn').addEventListener('click', () => {
-      const m = state.menus.find(x => x.id === editingId);
+    document.getElementById('edit-save-btn').addEventListener('click', async () => {
+      const m = menus.find(x => x.id === editingId);
       if (!m) return;
-      const name = document.getElementById('edit-menu-name').value.trim();
-      if (name) m.name = name;
-      m.mode = document.getElementById('edit-menu-mode').value;
-      m.tags = parseList(document.getElementById('edit-menu-tags').value);
-      m.allergens = parseList(document.getElementById('edit-menu-allergens').value);
-      m.ingredients = editingIngs.filter(i => String(i.name || '').trim());
-      save(); closeEditModal(); renderAll();
+      const updated = {
+        ...m,
+        name: document.getElementById('edit-menu-name').value.trim() || m.name,
+        mode: document.getElementById('edit-menu-mode').value,
+        tags: parseList(document.getElementById('edit-menu-tags').value),
+        allergens: parseList(document.getElementById('edit-menu-allergens').value),
+        ingredients: editingIngs.filter(i => String(i.name || '').trim())
+      };
+      closeEditModal();
+      await saveRecipe(updated);
     });
 
-    window.duplicateMenu = function (id) {
-      const m = state.menus.find(x => x.id === id);
+    window.duplicateMenu = async function (id) {
+      const m = menus.find(x => x.id === id);
       if (!m) return;
-      const copy = JSON.parse(JSON.stringify(m));
-      copy.id = 'm_' + Date.now();
-      copy.name = m.name + ' (copia)';
-      state.menus.push(copy);
-      save(); renderAll();
+      await saveRecipe({ ...m, id: 'm_' + Date.now(), name: m.name + ' (copia)' });
     };
 
-    window.deleteMenu = function (id) {
-      state.menus = state.menus.filter(m => m.id !== id);
-      save(); renderAll();
+    window.deleteMenu = async function (id) {
+      await deleteRecipeDoc(id);
     };
 
     function renderTagFilter() {
-      const tags = [...new Set(state.menus.flatMap(m => m.tags || []))].sort();
+      const tags = [...new Set(menus.flatMap(m => m.tags || []))].sort();
       const sel = document.getElementById('tag-filter');
       sel.innerHTML = '<option value="">Todas las etiquetas</option>' + tags.map(tg => `<option value="${esc(tg)}">${esc(tg)}</option>`).join('');
       sel.value = selectedTag;
@@ -602,16 +675,15 @@
     function renderCalc() {
       renderTagFilter();
       const t = activeTrip();
+      if (!t) { document.getElementById('calc-grid').innerHTML = ''; return; }
       const allergens = getActiveAllergens(t);
       const algBox = document.getElementById('calc-allergens');
       if (allergens.length) {
         algBox.style.display = 'block';
         algBox.innerHTML = `<strong>Avisos de alérgenos en este viaje:</strong> ${allergens.map(a => `<span class="allergen">${esc(a)}</span>`).join(' ')}`;
-      } else {
-        algBox.style.display = 'none';
-      }
+      } else algBox.style.display = 'none';
 
-      const list = state.menus.filter(m => !selectedTag || (m.tags || []).includes(selectedTag));
+      const list = menus.filter(m => !selectedTag || (m.tags || []).includes(selectedTag));
       document.getElementById('calc-grid').innerHTML = list.map(m => {
         const s = t.selection[m.id] || { active: false, count: 1, people: 6 };
         const isBatch = m.mode === 'batch';
@@ -632,29 +704,27 @@
       }).join('');
     }
 
-    window.toggleMenu = function (id) {
-      const t = activeTrip();
+    window.toggleMenu = async function (id) {
+      const t = activeTrip(); if (!t) return;
       const s = t.selection[id] || { active: false, count: 1, people: 6 };
       t.selection[id] = { ...s, active: !s.active };
-      save(); renderCalc();
+      await saveTrip(t);
     };
 
-    window.setSel = function (id, field, val) {
-      const t = activeTrip();
+    window.setSel = async function (id, field, val) {
+      const t = activeTrip(); if (!t) return;
       const s = t.selection[id] || { active: true, count: 1, people: 6 };
       t.selection[id] = { ...s, active: true, [field]: Math.max(1, Number(val) || 1) };
-      save(); renderCalc();
+      await saveTrip(t);
     };
 
     function getAggregatedItems(t) {
       const factorMargin = 1 + (Number(t.marginPct) || 0) / 100;
       const map = new Map();
-      for (const m of state.menus) {
-        const s = t.selection[m.id];
+      for (const m of menus) {
+        const s = t.selection?.[m.id];
         if (!s || !s.active) continue;
-        const count = Number(s.count) || 1;
-        const people = Number(s.people) || 1;
-        const mult = (m.mode === 'batch' ? count : count * people) * factorMargin;
+        const mult = (m.mode === 'batch' ? (Number(s.count) || 1) : (Number(s.count) || 1) * (Number(s.people) || 1)) * factorMargin;
         for (const i of (m.ingredients || [])) {
           if (!(Number(i.qty) > 0)) continue;
           const aisle = AISLES.includes(i.aisle) ? i.aisle : 'Otros';
@@ -670,234 +740,17 @@
 
     function renderShop() {
       const t = activeTrip();
+      if (!t) { document.getElementById('shop-grouped').innerHTML = ''; return; }
       syncPrintHeader(t);
       const allItems = getAggregatedItems(t);
-
       const allergens = getActiveAllergens(t);
       const algBox = document.getElementById('shop-allergens');
       if (allergens.length) {
         algBox.style.display = 'block';
         algBox.innerHTML = `<strong>Alérgenos presentes en las recetas de este viaje:</strong> ${allergens.map(a => `<span class="allergen">${esc(a)}</span>`).join(' ')}`;
-      } else {
-        algBox.style.display = 'none';
-      }
+      } else algBox.style.display = 'none';
 
       const aisleSel = document.getElementById('aisle-filter');
       const presentAisles = AISLES.filter(a => allItems.some(x => x.aisle === a));
       aisleSel.innerHTML = '<option value="">Todos los pasillos</option>' + presentAisles.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
-      aisleSel.value = selectedAisle;
-
-      const byOwner = new Map();
-      for (const it of allItems) {
-        const st = t.shop[it.k];
-        if (st && st.assigned && String(st.owner || '').trim()) {
-          const owner = st.owner.trim();
-          if (!byOwner.has(owner)) byOwner.set(owner, []);
-          byOwner.get(owner).push(`${it.name} (${formatAmount(it.total, it.unit)})`);
-        }
-      }
-      document.getElementById('owner-summary').innerHTML = byOwner.size
-        ? [...byOwner.entries()].map(([owner, arr]) => `<div class="card" style="margin:0;padding:10px;"><strong>${esc(owner)}</strong><div class="small">${esc(arr.join(' · '))}</div></div>`).join('')
-        : '<span class="small">Aún no hay ítems asignados a personas.</span>';
-      document.getElementById('owner-summary-card').classList.toggle('print-empty', byOwner.size === 0);
-
-      const filtered = allItems.filter(it => {
-        const st = t.shop[it.k] || {};
-        if (selectedAisle && it.aisle !== selectedAisle) return false;
-        if (hideDone && st.done) return false;
-        return true;
-      });
-
-      const groups = AISLES.filter(a => filtered.some(x => x.aisle === a));
-      document.getElementById('shop-grouped').innerHTML = groups.map(aisle => {
-        const rows = filtered.filter(x => x.aisle === aisle).map(it => {
-          const st = t.shop[it.k] || { done: false, assigned: false, owner: '', note: it.note || '' };
-          return `
-            <tr class="${st.done ? 'done' : ''}">
-              <td><input type="checkbox" ${st.done ? 'checked' : ''} onchange="setShop('${esc(it.k)}','done',this.checked)" /></td>
-              <td class="name"><strong>${esc(it.name)}</strong></td>
-              <td><span class="pill">${esc(formatAmount(it.total, it.unit))}</span></td>
-              <td><input type="checkbox" ${st.assigned ? 'checked' : ''} onchange="setShop('${esc(it.k)}','assigned',this.checked)" /></td>
-              <td><input value="${esc(st.owner || '')}" placeholder="Quién" onchange="setShop('${esc(it.k)}','owner',this.value)" /></td>
-              <td><input value="${esc(st.note || '')}" placeholder="Nota" onchange="setShop('${esc(it.k)}','note',this.value)" /></td>
-            </tr>
-          `;
-        }).join('');
-        return `
-          <div class="aisle-title">${esc(aisle)}</div>
-          <div class="card" style="padding:6px 10px;">
-            <table>
-              <thead><tr><th>OK</th><th>Ingrediente</th><th>Total</th><th>Lo trae</th><th>Quién</th><th>Nota</th></tr></thead>
-              <tbody>${rows}</tbody>
-            </table>
-          </div>
-        `;
-      }).join('') || '<div class="card small">No hay ingredientes para mostrar con el filtro actual.</div>';
-    }
-
-    window.setShop = function (k, field, val) {
-      const t = activeTrip();
-      t.shop[k] = { ...(t.shop[k] || {}), [field]: val };
-      save(); renderShop();
-    };
-
-    function buildWhatsAppText() {
-      const t = activeTrip();
-      const items = getAggregatedItems(t);
-      const allergens = getActiveAllergens(t);
-      const range = formatDateRange(t);
-      const pending = [], assigned = [], done = [];
-      for (const it of items) {
-        const st = t.shop[it.k] || {};
-        const line = `• ${it.name}: ${formatAmount(it.total, it.unit)}${st.note ? ` (${st.note})` : ''}`;
-        if (st.done) done.push(line);
-        else if (st.assigned) assigned.push(`• ${it.name}: ${formatAmount(it.total, it.unit)}${st.owner ? ` — ${st.owner}` : ''}`);
-        else pending.push(line);
-      }
-      const parts = [`*Compra — ${t.name}*${range ? ` (${range})` : ''}${t.marginPct ? ` · margen +${t.marginPct}%` : ''}`];
-      if (allergens.length) parts.push(`⚠️ Alérgenos: ${allergens.join(', ')}`);
-      if (pending.length) parts.push('\n*Pendiente:*\n' + pending.join('\n'));
-      if (assigned.length) parts.push('\n*Lo trae alguien:*\n' + assigned.join('\n'));
-      if (done.length) parts.push('\n*Comprado:*\n' + done.join('\n'));
-      return parts.join('\n');
-    }
-
-    function renderAll() { renderTrips(); renderMenus(); renderCalc(); renderShop(); }
-
-    document.querySelectorAll('.tab').forEach(btn => btn.addEventListener('click', () => {
-      currentTab = btn.dataset.tab;
-      document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b === btn));
-      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-      document.getElementById('tab-' + currentTab).classList.add('active');
-      syncTripBarVisibility();
-      renderAll();
-    }));
-
-    document.getElementById('trip-select').addEventListener('change', e => { state.activeTripId = e.target.value; save(); renderAll(); });
-    document.getElementById('margin-select').addEventListener('change', e => { activeTrip().marginPct = Number(e.target.value) || 0; save(); renderShop(); });
-    document.getElementById('tag-filter').addEventListener('change', e => { selectedTag = e.target.value; renderCalc(); });
-    document.getElementById('aisle-filter').addEventListener('change', e => { selectedAisle = e.target.value; renderShop(); });
-    document.getElementById('hide-done-chk').addEventListener('change', e => { hideDone = e.target.checked; renderShop(); });
-
-    document.getElementById('rename-trip-btn').addEventListener('click', () => {
-      const t = activeTrip();
-      const name = prompt('Nuevo nombre para el viaje:', t.name);
-      if (!name || !name.trim()) return;
-      t.name = name.trim();
-      save(); renderAll();
-    });
-
-    document.getElementById('dates-trip-btn').addEventListener('click', () => {
-      const t = activeTrip();
-      const startDate = prompt('Fecha de inicio (AAAA-MM-DD):', t.startDate || '');
-      if (startDate === null) return;
-      const endDate = prompt('Fecha de fin (AAAA-MM-DD):', t.endDate || '');
-      if (endDate === null) return;
-      t.startDate = startDate.trim();
-      t.endDate = endDate.trim();
-      save(); renderAll();
-    });
-
-    document.getElementById('duplicate-trip-btn').addEventListener('click', () => {
-      const t = activeTrip();
-      const copy = JSON.parse(JSON.stringify(t));
-      copy.id = 't_' + Date.now();
-      copy.name = t.name + ' (copia)';
-      state.trips.push(copy);
-      state.activeTripId = copy.id;
-      save(); renderAll();
-    });
-
-    document.getElementById('create-trip-btn').addEventListener('click', () => {
-      const inp = document.getElementById('trip-name-input');
-      const name = inp.value.trim();
-      if (!name) return inp.focus();
-      const startDate = document.getElementById('trip-start-input').value;
-      const endDate = document.getElementById('trip-end-input').value;
-      if (startDate && endDate && endDate < startDate) {
-        alert('La fecha de fin no puede ser anterior a la de inicio.');
-        return;
-      }
-      const id = 't_' + Date.now();
-      state.trips.push({ id, name, startDate, endDate, marginPct: 0, selection: {}, shop: {} });
-      state.activeTripId = id;
-      inp.value = '';
-      document.getElementById('trip-start-input').value = '';
-      document.getElementById('trip-end-input').value = '';
-      save(); renderAll();
-    });
-    document.getElementById('delete-trip-btn').addEventListener('click', () => {
-      if (state.trips.length <= 1) return;
-      state.trips = state.trips.filter(x => x.id !== activeTrip().id);
-      state.activeTripId = state.trips[0].id;
-      save(); renderAll();
-    });
-    document.getElementById('restore-base-btn').addEventListener('click', () => {
-      const ids = new Set(state.menus.map(m => m.id));
-      for (const bm of BASE_MENUS) if (!ids.has(bm.id)) state.menus.push(JSON.parse(JSON.stringify(bm)));
-      save(); renderAll();
-    });
-    document.getElementById('add-bbq-btn').addEventListener('click', () => {
-      const id = 'bbq_' + Date.now();
-      state.menus.push({
-        id, name: 'Barbacoa personalizada', mode: 'person', tags: ['salado', 'brasas'], allergens: [],
-        ingredients: ['Longaniza','Chorizo','Morcilla','Careta de cerdo','Panceta','Patatas'].map(n => ({ name: n, qty: 0, unit: 'g', aisle: n === 'Patatas' ? 'Frutería' : 'Carnicería', note: '' }))
-      });
-      save(); renderAll();
-    });
-    document.getElementById('add-ing-btn').addEventListener('click', () => {
-      const name = document.getElementById('ing-name').value.trim();
-      const qty = Number(document.getElementById('ing-qty').value) || 0;
-      const unit = document.getElementById('ing-unit').value;
-      const aisle = document.getElementById('ing-aisle').value;
-      const note = document.getElementById('ing-note').value.trim();
-      if (!name) return;
-      draft.push({ name, qty, unit, aisle, note });
-      document.getElementById('ing-name').value = '';
-      renderMenus();
-    });
-    document.getElementById('save-menu-btn').addEventListener('click', () => {
-      const name = document.getElementById('new-menu-name').value.trim();
-      if (!name || !draft.length) return;
-      state.menus.push({
-        id: 'm_' + Date.now(),
-        name,
-        mode: document.getElementById('new-menu-mode').value,
-        tags: parseList(document.getElementById('new-menu-tags').value),
-        allergens: parseList(document.getElementById('new-menu-allergens').value),
-        ingredients: [...draft]
-      });
-      draft = [];
-      document.getElementById('new-menu-name').value = '';
-      document.getElementById('new-menu-tags').value = '';
-      document.getElementById('new-menu-allergens').value = '';
-      save(); renderAll();
-    });
-    document.getElementById('go-shop-btn').addEventListener('click', () => document.querySelector('.tab[data-tab="shop"]').click());
-    document.getElementById('clear-checks-btn').addEventListener('click', () => { activeTrip().shop = {}; save(); renderShop(); });
-    document.getElementById('print-btn').addEventListener('click', () => { syncPrintHeader(activeTrip()); window.print(); });
-    document.getElementById('copy-wa-btn').addEventListener('click', async () => {
-      const txt = buildWhatsAppText();
-      try { await navigator.clipboard.writeText(txt); alert('Lista copiada para WhatsApp.'); }
-      catch { prompt('Copia la lista:', txt); }
-    });
-    document.getElementById('export-json-btn').addEventListener('click', () => {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
-      a.download = 'recetas-casa-rural.json';
-      a.click();
-    });
-    document.getElementById('import-json-input').addEventListener('change', async (e) => {
-      const f = e.target.files?.[0];
-      if (!f) return;
-      try {
-        const d = JSON.parse(await f.text());
-        if (d && Array.isArray(d.trips) && Array.isArray(d.menus)) { state = d; save(); renderAll(); }
-        else alert('JSON sin estructura válida.');
-      } catch { alert('No se pudo leer el JSON.'); }
-    });
-
-    renderAll();
-  </script>
-</body>
-</html>
+      aisleSel.value = selected
