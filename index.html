@@ -214,7 +214,7 @@
           <div class="small">Todos los usuarios autorizados ven y editan estas recetas en tiempo real.</div>
         </div>
         <div class="row">
-          <button type="button" class="primary" id="open-new-recipe-btn">+ Nueva receta</button>
+          <button type="button" class="primary" id="open-new-recipe-btn">Nueva receta</button>
           <button type="button" id="restore-base-btn">Restaurar recetas base</button>
           <button type="button" id="add-bbq-btn">+ Barbacoa (en 0)</button>
           <button type="button" id="export-json-btn">Exportar JSON</button>
@@ -363,6 +363,27 @@
     </div>
   </div>
 
+  <div class="modal-bg" id="access-modal">
+    <div class="modal">
+      <div class="modal-head">
+        <strong>Accesos del viaje</strong>
+        <button type="button" id="access-close-btn">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="access-directory-list"></div>
+        <div class="row" style="margin-top:12px;">
+          <input id="access-extra-email" type="email" placeholder="Añadir otro correo suelto..." style="flex:1;min-width:200px;" />
+          <button type="button" id="access-add-btn">+ Añadir</button>
+        </div>
+        <div id="access-extra-list" class="row" style="margin-top:8px;"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="access-cancel-btn">Cancelar</button>
+        <button type="button" class="primary" id="access-save-btn">Guardar accesos</button>
+      </div>
+    </div>
+  </div>
+
   <script type="module">
     import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
     import {
@@ -405,6 +426,21 @@
 
     const LOCAL_KEY = 'rural_meals_clean_v1';
     const AISLES = ['Frutería', 'Carnicería', 'Lácteos y nevera', 'Secos y despensa', 'Bebidas', 'Limpieza', 'Otros'];
+
+    const USER_DIRECTORY = [
+      { email: 'pacobadia@gmail.com', name: 'Tato' },
+      { email: 'batiscafolo@gmail.com', name: 'Jose Th (Tou)' },
+      { email: 'beamacias@gmail.com', name: 'Bea' },
+      { email: 'elalmadebender@gmail.com', name: 'Javi4' },
+      { email: 'fercenpu2@gmail.com', name: 'Fer' },
+      { email: 'pakitogamba@gmail.com', name: 'Paco' },
+      { email: 'marquina204@gmail.com', name: 'Jaime' },
+      { email: 'javierpb88@gmail.com', name: 'Hawk' },
+      { email: 'jestermartell@gmail.com', name: 'Ore' },
+      { email: 'jose.lunatic@gmail.com', name: 'Joe' },
+      { email: 'piesru2@gmail.com', name: 'Pili' }
+    ];
+    const DIRECTORY_MAP = new Map(USER_DIRECTORY.map(u => [u.email.toLowerCase(), u.name]));
 
     const BASE_MENUS = [
       { id: 'carbonara', name: 'Tallarines a la carbonara', mode: 'person', tags: ['salado', 'pasta'], allergens: ['gluten', 'huevo', 'lácteos'], ingredients: [
@@ -452,6 +488,7 @@
     let draft = [];
     let editingId = null;
     let editingIngs = [];
+    let accessDraftEmails = new Set();
     let currentTab = 'menus';
     let selectedTag = '';
     let selectedAisle = '';
@@ -812,6 +849,73 @@
     };
     window.deleteMenu = async function (id) { await deleteRecipeDoc(id); };
 
+    function renderAccessModal() {
+      const currentEmail = currentUser?.email?.toLowerCase() || '';
+      const dirBox = document.getElementById('access-directory-list');
+      const extraBox = document.getElementById('access-extra-list');
+
+      dirBox.innerHTML = USER_DIRECTORY.map(u => {
+        const email = u.email.toLowerCase();
+        const checked = accessDraftEmails.has(email);
+        const locked = email === ADMIN_EMAIL || email === currentEmail;
+        return `
+          <label class="row" style="padding:6px 0;border-bottom:1px solid var(--border);cursor:pointer;">
+            <input type="checkbox" data-access-email="${esc(email)}" ${checked ? 'checked' : ''} ${locked ? 'disabled' : ''} />
+            <strong>${esc(u.name)}</strong>
+            <span class="small">${esc(email)}${locked ? ' · siempre incluido' : ''}</span>
+          </label>
+        `;
+      }).join('');
+
+      dirBox.querySelectorAll('input[type="checkbox"][data-access-email]').forEach(chk => {
+        chk.addEventListener('change', () => {
+          const email = chk.dataset.accessEmail;
+          if (chk.checked) accessDraftEmails.add(email);
+          else accessDraftEmails.delete(email);
+        });
+      });
+
+      const extras = [...accessDraftEmails].filter(e => !DIRECTORY_MAP.has(e));
+      extraBox.innerHTML = extras.map(email => `
+        <span class="tag">
+          ${esc(email)}
+          ${email !== currentEmail ? `<button type="button" onclick="removeExtraAccess('${esc(email)}')" style="border:none;background:none;padding:0 0 0 4px;min-height:0;cursor:pointer;">✕</button>` : ''}
+        </span>
+      `).join('');
+    }
+
+    window.removeExtraAccess = function (email) {
+      accessDraftEmails.delete(String(email || '').toLowerCase());
+      renderAccessModal();
+    };
+
+    function closeAccessModal() {
+      document.getElementById('access-modal').classList.remove('open');
+    }
+
+    document.getElementById('access-close-btn').addEventListener('click', closeAccessModal);
+    document.getElementById('access-cancel-btn').addEventListener('click', closeAccessModal);
+
+    document.getElementById('access-add-btn').addEventListener('click', () => {
+      const inp = document.getElementById('access-extra-email');
+      const email = inp.value.trim().toLowerCase();
+      if (!email || !email.includes('@')) return inp.focus();
+      accessDraftEmails.add(email);
+      inp.value = '';
+      renderAccessModal();
+    });
+
+    document.getElementById('access-save-btn').addEventListener('click', async () => {
+      const t = activeTrip();
+      if (!t) return;
+      const currentEmail = currentUser?.email?.toLowerCase();
+      if (currentEmail) accessDraftEmails.add(currentEmail);
+      accessDraftEmails.add(ADMIN_EMAIL);
+      t.allowedEmails = [...accessDraftEmails];
+      closeAccessModal();
+      await saveTrip(t);
+    });
+
     function renderTagFilter() {
       const tags = [...new Set(menus.flatMap(m => m.tags || []))].sort();
       const sel = document.getElementById('tag-filter');
@@ -1091,15 +1195,15 @@
       await saveTrip(t);
     });
 
-    document.getElementById('access-trip-btn').addEventListener('click', async () => {
-      const t = activeTrip(); if (!t) return;
-      const current = (t.allowedEmails || []).join(', ');
-      const raw = prompt('Correos autorizados para este viaje (separados por coma):', current);
-      if (raw === null) return;
-      const emails = parseList(raw);
-      if (currentUser?.email && !emails.includes(currentUser.email.toLowerCase())) emails.push(currentUser.email.toLowerCase());
-      t.allowedEmails = [...new Set(emails)];
-      await saveTrip(t);
+    document.getElementById('access-trip-btn').addEventListener('click', () => {
+      const t = activeTrip();
+      if (!t) return;
+      accessDraftEmails = new Set((t.allowedEmails || []).map(e => String(e).toLowerCase()).filter(Boolean));
+      const currentEmail = currentUser?.email?.toLowerCase();
+      if (currentEmail) accessDraftEmails.add(currentEmail);
+      document.getElementById('access-extra-email').value = '';
+      renderAccessModal();
+      document.getElementById('access-modal').classList.add('open');
     });
 
     document.getElementById('duplicate-trip-btn').addEventListener('click', async () => {
