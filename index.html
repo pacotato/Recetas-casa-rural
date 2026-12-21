@@ -74,6 +74,11 @@
     tr.done td.name { text-decoration: line-through; color: var(--muted); }
     #print-header { display: none; }
     #auth-gate { max-width: 520px; margin: 36px auto; }
+    .req-row {
+      background: #fff; border: 1px solid var(--warn-bd); border-radius: 10px;
+      padding: 10px 12px; display: flex; justify-content: space-between; gap: 10px;
+      align-items: center; flex-wrap: wrap; margin-bottom: 8px;
+    }
     .modal-bg {
       position: fixed; inset: 0; background: rgba(15, 23, 20, 0.55);
       display: none; align-items: center; justify-content: center; padding: 12px; z-index: 50;
@@ -106,7 +111,7 @@
       @page { margin: 8mm; size: A4 portrait; }
       body { background: #fff !important; color: #000 !important; font-size: 10.5px; line-height: 1.2; }
       #err-banner, header, .trip-bar, #shop-controls, #clear-checks-btn, #copy-wa-btn, #print-btn, .no-print,
-      #auth-gate, #owner-summary-card.print-empty { display: none !important; }
+      #auth-gate, #admin-requests-card, #owner-summary-card.print-empty { display: none !important; }
       main { margin: 0 !important; padding: 0 !important; max-width: 100% !important; }
       #print-header {
         display: flex !important; justify-content: space-between; align-items: baseline; gap: 12px;
@@ -186,9 +191,22 @@
     <h2 style="margin:0 0 8px;font-size:1.05rem;">Acceso privado</h2>
     <p class="small" id="auth-status-msg">Inicia sesión con tu cuenta de Google autorizada para ver y editar las recetas compartidas y tus viajes.</p>
     <button type="button" class="primary" id="gate-login-btn">Entrar con Google</button>
+
+    <div id="request-access-box" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+      <p class="small" id="request-access-info"></p>
+      <div class="row" id="request-access-form">
+        <input id="request-name-input" placeholder="Tu nombre (opcional)" style="flex:1;min-width:160px;" />
+        <button type="button" class="primary" id="request-access-btn">Solicitar acceso</button>
+      </div>
+    </div>
   </div>
 
   <main id="app-main" style="display:none;">
+    <div class="card" id="admin-requests-card" style="display:none;border-color:var(--warn-bd);background:var(--warn-bg);">
+      <strong>Solicitudes de acceso pendientes</strong>
+      <div id="admin-requests-list" style="margin-top:8px;"></div>
+    </div>
+
     <section id="tab-menus" class="panel active">
       <div class="card row" style="justify-content:space-between;">
         <div>
@@ -337,7 +355,8 @@
       getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged
     } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
     import {
-      getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, query, where, getDocs, writeBatch
+      getFirestore, collection, doc, getDoc, setDoc, updateDoc, deleteDoc,
+      onSnapshot, query, where, getDocs, writeBatch, arrayUnion
     } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
 
     function showError(msg) {
@@ -368,6 +387,7 @@
     const auth = getAuth(app);
     const db = getFirestore(app);
     const provider = new GoogleAuthProvider();
+    const ADMIN_EMAIL = 'pacobadia@gmail.com';
 
     const LOCAL_KEY = 'rural_meals_clean_v1';
     const AISLES = ['Frutería', 'Carnicería', 'Lácteos y nevera', 'Secos y despensa', 'Bebidas', 'Limpieza', 'Otros'];
@@ -406,11 +426,14 @@
     ];
 
     let currentUser = null;
+    let isAuthorized = false;
     let activeTripId = null;
     let menus = [];
     let trips = [];
+    let pendingRequests = [];
     let unsubMenus = null;
     let unsubTrips = null;
+    let unsubRequests = null;
 
     let draft = [];
     let editingId = null;
@@ -485,7 +508,51 @@
     function stopListeners() {
       if (unsubMenus) { unsubMenus(); unsubMenus = null; }
       if (unsubTrips) { unsubTrips(); unsubTrips = null; }
+      if (unsubRequests) { unsubRequests(); unsubRequests = null; }
     }
+
+    function renderAdminRequests() {
+      const card = document.getElementById('admin-requests-card');
+      const list = document.getElementById('admin-requests-list');
+      const isAdmin = currentUser?.email?.toLowerCase() === ADMIN_EMAIL;
+      if (!isAuthorized || !isAdmin || !pendingRequests.length) {
+        card.style.display = 'none';
+        list.innerHTML = '';
+        return;
+      }
+      card.style.display = 'block';
+      list.innerHTML = pendingRequests.map(req => `
+        <div class="req-row">
+          <div>
+            <strong>${esc(req.email)}</strong>
+            ${req.name ? `<span class="small">(${esc(req.name)})</span>` : ''}
+          </div>
+          <div class="row">
+            <button type="button" class="primary" onclick="approveAccess('${esc(req.id)}', '${esc(req.email)}')">Aprobar</button>
+            <button type="button" class="danger" onclick="rejectAccess('${esc(req.id)}')">Rechazar</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    window.approveAccess = async function (reqId, email) {
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      if (!cleanEmail) return;
+      await setDoc(doc(db, 'config', 'allowlist'), { emails: arrayUnion(cleanEmail) }, { merge: true });
+      await updateDoc(doc(db, 'accessRequests', reqId), {
+        status: 'approved',
+        reviewedAt: Date.now(),
+        reviewedBy: currentUser?.email?.toLowerCase() || ADMIN_EMAIL
+      });
+    };
+
+    window.rejectAccess = async function (reqId) {
+      await updateDoc(doc(db, 'accessRequests', reqId), {
+        status: 'rejected',
+        reviewedAt: Date.now(),
+        reviewedBy: currentUser?.email?.toLowerCase() || ADMIN_EMAIL
+      });
+    };
 
     function startListeners(email) {
       stopListeners();
@@ -505,10 +572,55 @@
       }, (err) => {
         showError('Error leyendo viajes: ' + err.message);
       });
+
+      if (email === ADMIN_EMAIL) {
+        const qReq = query(collection(db, 'accessRequests'), where('status', '==', 'pending'));
+        unsubRequests = onSnapshot(qReq, (snap) => {
+          pendingRequests = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          renderAdminRequests();
+        }, (err) => {
+          showError('Error leyendo solicitudes de acceso: ' + err.message);
+        });
+      }
+    }
+
+    async function checkAllowlist(email) {
+      if (email === ADMIN_EMAIL) return true;
+      try {
+        const snap = await getDoc(doc(db, 'config', 'allowlist'));
+        if (!snap.exists()) return false;
+        const emails = Array.isArray(snap.data()?.emails) ? snap.data().emails.map(e => String(e).toLowerCase()) : [];
+        return emails.includes(email);
+      } catch {
+        return false;
+      }
+    }
+
+    async function showUnauthorizedGate(email) {
+      const box = document.getElementById('request-access-box');
+      const info = document.getElementById('request-access-info');
+      const form = document.getElementById('request-access-form');
+      document.getElementById('auth-status-msg').textContent = `Has iniciado sesión como ${email}, pero tu cuenta aún no está autorizada.`;
+      box.style.display = 'block';
+      form.style.display = 'flex';
+      info.textContent = 'Puedes solicitar acceso al administrador para que apruebe tu correo.';
+
+      try {
+        const reqSnap = await getDoc(doc(db, 'accessRequests', encodeURIComponent(email)));
+        if (reqSnap.exists()) {
+          const st = reqSnap.data()?.status;
+          if (st === 'pending') {
+            info.textContent = 'Tu solicitud de acceso ya está pendiente de aprobación.';
+            form.style.display = 'none';
+          } else if (st === 'rejected') {
+            info.textContent = 'Tu solicitud anterior fue rechazada. Puedes volver a solicitar acceso si lo necesitas.';
+          }
+        }
+      } catch {}
     }
 
     function syncTripBarVisibility() {
-      document.getElementById('trip-bar').classList.toggle('visible', Boolean(currentUser) && (currentTab === 'calc' || currentTab === 'shop'));
+      document.getElementById('trip-bar').classList.toggle('visible', Boolean(currentUser) && isAuthorized && (currentTab === 'calc' || currentTab === 'shop'));
     }
 
     function getActiveAllergens(t) {
@@ -813,7 +925,7 @@
       return parts.join('\n');
     }
 
-    function renderAll() { renderTrips(); renderMenus(); renderCalc(); renderShop(); }
+    function renderAll() { renderTrips(); renderMenus(); renderCalc(); renderShop(); renderAdminRequests(); }
 
     const doLogin = async () => {
       clearError();
@@ -841,25 +953,64 @@
     document.getElementById('gate-login-btn').addEventListener('click', doLogin);
     document.getElementById('logout-btn').addEventListener('click', () => signOut(auth));
 
+    document.getElementById('request-access-btn').addEventListener('click', async () => {
+      if (!currentUser?.email) return;
+      const email = currentUser.email.toLowerCase();
+      const name = document.getElementById('request-name-input').value.trim();
+      try {
+        await setDoc(doc(db, 'accessRequests', encodeURIComponent(email)), {
+          email,
+          name,
+          status: 'pending',
+          requestedAt: Date.now()
+        }, { merge: true });
+        await showUnauthorizedGate(email);
+      } catch (e) {
+        showError('No se pudo enviar la solicitud: ' + (e?.message || e));
+      }
+    });
+
     onAuthStateChanged(auth, async (user) => {
       currentUser = user;
       const signed = Boolean(user && user.email);
-      document.getElementById('nav-tabs').style.display = signed ? 'flex' : 'none';
-      document.getElementById('app-main').style.display = signed ? 'block' : 'none';
-      document.getElementById('auth-gate').style.display = signed ? 'none' : 'block';
       document.getElementById('login-btn').style.display = signed ? 'none' : 'inline-block';
       document.getElementById('logout-btn').style.display = signed ? 'inline-block' : 'none';
       document.getElementById('user-label').textContent = signed ? user.email : 'Sin sesión';
-      syncTripBarVisibility();
 
       if (!signed) {
+        isAuthorized = false;
+        pendingRequests = [];
         stopListeners();
         menus = [];
         trips = [];
+        document.getElementById('nav-tabs').style.display = 'none';
+        document.getElementById('app-main').style.display = 'none';
+        document.getElementById('auth-gate').style.display = 'block';
+        document.getElementById('auth-status-msg').textContent = 'Inicia sesión con tu cuenta de Google autorizada para ver y editar las recetas compartidas y tus viajes.';
+        document.getElementById('request-access-box').style.display = 'none';
+        syncTripBarVisibility();
         return;
       }
+
+      const email = user.email.toLowerCase();
+      isAuthorized = await checkAllowlist(email);
+      document.getElementById('nav-tabs').style.display = isAuthorized ? 'flex' : 'none';
+      document.getElementById('app-main').style.display = isAuthorized ? 'block' : 'none';
+      document.getElementById('auth-gate').style.display = isAuthorized ? 'none' : 'block';
+      syncTripBarVisibility();
+
+      if (!isAuthorized) {
+        stopListeners();
+        menus = [];
+        trips = [];
+        pendingRequests = [];
+        await showUnauthorizedGate(email);
+        return;
+      }
+
+      document.getElementById('request-access-box').style.display = 'none';
       await migrateLocalIfEmpty();
-      startListeners(user.email.toLowerCase());
+      startListeners(email);
     });
 
     document.querySelectorAll('.tab[data-tab]').forEach(btn => btn.addEventListener('click', () => {
